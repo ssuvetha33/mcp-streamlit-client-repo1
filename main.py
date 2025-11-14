@@ -1,15 +1,19 @@
 import os
-import pyodbc
-import psycopg2
-from typing import Any, Optional
 import random
-import pandas as pd
 from datetime import datetime, timedelta
-from fastmcp import FastMCP
+from typing import Any, Optional
+
 import mysql.connector
+import pandas as pd
+import psycopg2
+import pyodbc
 from dotenv import load_dotenv
+from fastmcp import FastMCP
 
 load_dotenv()
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+TSV_FILE = os.path.join(SCRIPT_DIR, "output.tsv")
 
 
 def must_get(key: str) -> str:
@@ -77,136 +81,139 @@ def get_pg_sales_conn():
 mcp = FastMCP("CRUDServer")
 
 
-def generate_call_transcript(issue_category, resolution_status, sentiment_score, agent_name, duration):
+def generate_call_transcript(
+    issue_category, resolution_status, sentiment_score, agent_name, duration
+):
     transcript_templates = {
-        'billing': {
-            'positive': [
+        "billing": {
+            "positive": [
                 f"Customer called about billing discrepancy. {agent_name} explained the charges clearly. Customer expressed satisfaction with the detailed breakdown. Issue resolved by applying appropriate credit adjustment. Customer thanked agent for patience.",
                 f"Inquiry about unexpected charges on account. {agent_name} reviewed billing history, identified duplicate charge. Immediate refund processed. Customer appreciated quick resolution and professional service provided.",
                 f"Customer confused about new billing format. {agent_name} walked through each line item. Customer now understands charges better. Offered paperless billing option which customer accepted happily.",
             ],
-            'negative': [
+            "negative": [
                 f"Customer upset about overcharge. {agent_name} attempted to explain but customer remained frustrated. Multiple billing errors found. Escalated to supervisor for resolution. Customer demanded compensation for inconvenience.",
                 f"Angry customer disputing charges for third month. {agent_name} unable to locate previous adjustment notes. System showing conflicting information. Customer threatened to cancel service. Immediate escalation required.",
                 f"Customer extremely dissatisfied with billing practices. {agent_name} apologized repeatedly but customer remained hostile. Previous promises not honored. Customer considering legal action. Urgent management intervention needed.",
             ],
-            'neutral': [
+            "neutral": [
                 f"Routine billing inquiry about statement date. {agent_name} explained billing cycle details. Customer requested email confirmation. Standard information provided. Call concluded with no issues identified.",
                 f"Customer checking on payment processing status. {agent_name} confirmed payment received yesterday. Updated account reflects current balance. Customer satisfied with information. No further action required.",
-            ]
+            ],
         },
-        'technical': {
-            'positive': [
+        "technical": {
+            "positive": [
                 f"Customer experiencing connectivity issues. {agent_name} performed remote diagnostics successfully. Issue identified as router configuration problem. Guided customer through reset process. Service restored, customer very grateful.",
                 f"Software installation problem reported. {agent_name} provided step-by-step guidance. Customer followed instructions carefully. Installation completed successfully. Customer praised agent's clear communication skills.",
                 f"Customer needed help with new feature setup. {agent_name} shared screen remotely. Configuration completed together. Customer learned valuable tips. Highly satisfied with support received.",
             ],
-            'negative': [
+            "negative": [
                 f"Recurring technical problem frustrating customer. {agent_name} attempted multiple troubleshooting steps unsuccessfully. Customer lost patience during lengthy process. Previous tickets show unresolved issues. Escalation to technical team required.",
                 f"Customer angry about service outage. {agent_name} acknowledged ongoing system issues. No immediate resolution available. Customer demanding compensation for business losses. Extremely dissatisfied with response.",
                 f"Critical system failure affecting customer operations. {agent_name} unable to provide timeline for fix. Customer stressed about impact on business. Multiple failed resolution attempts. Emergency escalation initiated.",
             ],
-            'neutral': [
+            "neutral": [
                 f"Customer inquiring about system maintenance schedule. {agent_name} provided upcoming maintenance windows. Customer noted dates for planning. Standard information exchanged. Call ended cordially.",
                 f"Routine technical specification question. {agent_name} consulted documentation and provided details. Customer taking notes for internal team. Information delivered as requested. No issues noted.",
-            ]
+            ],
         },
-        'product_inquiry': {
-            'positive': [
+        "product_inquiry": {
+            "positive": [
                 f"Customer interested in new product features. {agent_name} enthusiastically explained benefits and pricing. Customer impressed with capabilities. Decided to upgrade immediately. Very satisfied with information received.",
                 f"Inquiry about product compatibility. {agent_name} confirmed full compatibility with customer's setup. Provided additional recommendations. Customer pleased with comprehensive response. Proceeding with purchase.",
                 f"Customer seeking product recommendations. {agent_name} analyzed needs and suggested perfect solution. Customer excited about features. Order placed during call. Thanked agent for expertise.",
             ],
-            'negative': [
+            "negative": [
                 f"Customer disappointed with product limitations. {agent_name} explained current capabilities. Customer expected more features for price. Unhappy with value proposition. Considering competitor alternatives.",
                 f"Product not meeting advertised specifications. {agent_name} acknowledged discrepancy. Customer frustrated with misleading information. Requested full refund. Very dissatisfied with experience.",
             ],
-            'neutral': [
+            "neutral": [
                 f"General product information request. {agent_name} provided standard specifications and pricing. Customer collecting information for comparison. Will discuss with team. Polite interaction throughout.",
                 f"Customer checking product availability. {agent_name} confirmed stock levels and delivery times. Customer will consider options. Standard inquiry handled efficiently. No commitment made.",
-            ]
+            ],
         },
-        'complaint': {
-            'positive': [
+        "complaint": {
+            "positive": [
                 f"Customer initially upset about service issue. {agent_name} listened empathetically and apologized sincerely. Offered immediate solution and compensation. Customer attitude improved significantly. Ended call satisfied.",
                 f"Complaint about previous poor experience. {agent_name} took ownership and implemented corrective measures. Customer appreciated proactive approach. Issue resolved beyond expectations. Relationship restored.",
             ],
-            'negative': [
+            "negative": [
                 f"Customer extremely angry about repeated problems. {agent_name} struggled to calm situation. Multiple service failures documented. Customer demanding executive contact. Threatening social media exposure.",
                 f"Serious complaint about staff behavior. {agent_name} attempted damage control unsuccessfully. Customer unwilling to accept apologies. Formal complaint being filed. Legal action mentioned.",
                 f"Long-standing issue causing major frustration. {agent_name} unable to provide satisfactory resolution. Customer exhausted all patience. Canceling service immediately. Extremely negative experience.",
             ],
-            'neutral': [
+            "neutral": [
                 f"Customer registering formal complaint for records. {agent_name} documented all details carefully. Standard complaint procedure followed. Reference number provided. Professional interaction maintained throughout.",
-            ]
+            ],
         },
-        'order_status': {
-            'positive': [
+        "order_status": {
+            "positive": [
                 f"Customer checking on recent order. {agent_name} provided tracking information promptly. Delivery on schedule for tomorrow. Customer pleased with quick update. Expressed satisfaction with service.",
                 f"Inquiry about expedited shipping options. {agent_name} arranged priority delivery at no charge. Customer delighted with accommodation. Order upgraded successfully. Very appreciative of help.",
             ],
-            'negative': [
+            "negative": [
                 f"Order significantly delayed without notification. {agent_name} found logistics error. Customer upset about lack of communication. Business impact significant. Demanding immediate resolution and compensation.",
                 f"Wrong items delivered twice. {agent_name} apologized but no immediate fix available. Customer frustrated with repeated errors. Quality control issues evident. Considering canceling all future orders.",
             ],
-            'neutral': [
+            "neutral": [
                 f"Routine order status check. {agent_name} confirmed shipment departed this morning. Tracking number provided via email. Customer satisfied with update. Standard inquiry resolved quickly.",
-            ]
+            ],
         },
-        'account': {
-            'positive': [
+        "account": {
+            "positive": [
                 f"Customer needed password reset assistance. {agent_name} verified identity and reset credentials. Access restored immediately. Customer grateful for quick help. Security tips provided and appreciated.",
                 f"Account upgrade request. {agent_name} processed changes efficiently. New features activated instantly. Customer excited about enhanced capabilities. Smooth transition completed.",
             ],
-            'negative': [
+            "negative": [
                 f"Account hacked, unauthorized charges made. {agent_name} initiated security protocol. Customer panicked about data breach. Investigation will take days. Very upset about security failure.",
                 f"Unable to access account for weeks. {agent_name} found system error. Customer missed important deadlines. Business losses mounting. Extremely frustrated with platform reliability.",
             ],
-            'neutral': [
+            "neutral": [
                 f"Customer updating contact information. {agent_name} processed changes in system. Confirmation email sent. Standard account maintenance completed. No issues encountered.",
-            ]
+            ],
         },
-        'refund': {
-            'positive': [
+        "refund": {
+            "positive": [
                 f"Refund request for defective product. {agent_name} approved immediately after verification. Processing within 3-5 days. Customer satisfied with quick approval. Appreciated hassle-free process.",
                 f"Customer requesting partial refund for service issue. {agent_name} calculated fair adjustment. Credit applied to account instantly. Customer happy with resolution. Thanked agent for understanding.",
             ],
-            'negative': [
+            "negative": [
                 f"Refund denied despite valid complaint. {agent_name} cited policy restrictions. Customer arguing about unfair treatment. Previous promises not honored. Threatening chargeback through bank.",
                 f"Multiple refund requests ignored. {agent_name} found processing errors. Customer exhausted and angry. Financial hardship mentioned. Considering legal action for resolution.",
             ],
-            'neutral': [
+            "neutral": [
                 f"Standard refund inquiry about timeline. {agent_name} explained processing procedures. Customer understood requirements. Documentation submitted. Awaiting standard processing time.",
-            ]
+            ],
         },
-        'general': {
-            'positive': [
+        "general": {
+            "positive": [
                 f"Customer calling to praise recent service. {agent_name} accepted compliments graciously. Customer wanted manager to know about excellent experience. Positive feedback documented. Very satisfied customer.",
                 f"General inquiry about services. {agent_name} provided comprehensive overview. Customer impressed with options available. Interested in learning more. Scheduling follow-up consultation.",
             ],
-            'negative': [
+            "negative": [
                 f"Customer expressing overall dissatisfaction. {agent_name} listened to multiple concerns. Long list of problems mentioned. Customer considering switching providers. Retention team referral needed.",
                 f"Vague complaint about service quality. {agent_name} tried identifying specific issues. Customer frustrated with everything. Unable to pinpoint exact problem. General dissatisfaction expressed.",
             ],
-            'neutral': [
+            "neutral": [
                 f"Customer had miscellaneous questions. {agent_name} answered each one patiently. Information gathering for future reference. No immediate action needed. Cordial conversation throughout.",
                 f"General check-in call about services. {agent_name} reviewed account status. Everything functioning normally. Customer had no concerns. Brief, pleasant interaction.",
-            ]
-        }
+            ],
+        },
     }
 
     if sentiment_score >= 0.3:
-        sentiment_cat = 'positive'
+        sentiment_cat = "positive"
     elif sentiment_score <= -0.3:
-        sentiment_cat = 'negative'
+        sentiment_cat = "negative"
     else:
-        sentiment_cat = 'neutral'
+        sentiment_cat = "neutral"
 
     if issue_category in transcript_templates:
-        templates = transcript_templates[issue_category].get(sentiment_cat,
-                                                             transcript_templates[issue_category]['neutral'])
+        templates = transcript_templates[issue_category].get(
+            sentiment_cat, transcript_templates[issue_category]["neutral"]
+        )
     else:
-        templates = transcript_templates['general'][sentiment_cat]
+        templates = transcript_templates["general"][sentiment_cat]
 
     base_transcript = random.choice(templates)
 
@@ -215,14 +222,14 @@ def generate_call_transcript(issue_category, resolution_status, sentiment_score,
     elif duration > 900:
         base_transcript = "Extended call requiring patience. " + base_transcript
 
-    if resolution_status == 'escalated':
+    if resolution_status == "escalated":
         base_transcript += " Supervisor intervention required."
-    elif resolution_status == 'pending':
+    elif resolution_status == "pending":
         base_transcript += " Follow-up scheduled."
 
     words = base_transcript.split()
     if len(words) > 40:
-        base_transcript = ' '.join(words[:40])
+        base_transcript = " ".join(words[:40])
     elif len(words) < 30:
         padding = [
             "Additional notes added.",
@@ -233,256 +240,308 @@ def generate_call_transcript(issue_category, resolution_status, sentiment_score,
         ]
         while len(words) < 30:
             words.extend(random.choice(padding).split())
-        base_transcript = ' '.join(words[:40])
+        base_transcript = " ".join(words[:40])
 
     return base_transcript
 
 
 def seed_databases():
-    root_cnx = get_mysql_conn(db=None)
-    root_cur = root_cnx.cursor()
-    root_cur.execute(f"CREATE DATABASE IF NOT EXISTS `{MYSQL_DB}`;")
-    root_cur.close()
-    root_cnx.close()
+    try:
+        root_cnx = get_mysql_conn(db=None)
+        root_cur = root_cnx.cursor()
+        root_cur.execute(f"CREATE DATABASE IF NOT EXISTS `{MYSQL_DB}`;")
+        root_cur.close()
+        root_cnx.close()
 
-    sql_cnx = get_mysql_conn()
-    sql_cur = sql_cnx.cursor()
+        sql_cnx = get_mysql_conn()
+        sql_cur = sql_cnx.cursor()
 
-    sql_cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
-    sql_cur.execute("DROP TABLE IF EXISTS Sales;")
-    sql_cur.execute("DROP TABLE IF EXISTS ProductsCache;")
-    sql_cur.execute("DROP TABLE IF EXISTS Customers;")
-    sql_cur.execute("DROP TABLE IF EXISTS CarePlan;")
-    sql_cur.execute("DROP TABLE IF EXISTS CallLogs;")
-    sql_cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
+        sql_cur.execute("SET FOREIGN_KEY_CHECKS = 0;")
+        sql_cur.execute("DROP TABLE IF EXISTS Sales;")
+        sql_cur.execute("DROP TABLE IF EXISTS ProductsCache;")
+        sql_cur.execute("DROP TABLE IF EXISTS Customers;")
+        sql_cur.execute("DROP TABLE IF EXISTS CarePlan;")
+        sql_cur.execute("DROP TABLE IF EXISTS CallLogs;")
+        sql_cur.execute("SET FOREIGN_KEY_CHECKS = 1;")
 
-    sql_cur.execute("""
-                    CREATE TABLE Customers
-                    (
-                        Id        INT AUTO_INCREMENT PRIMARY KEY,
-                        FirstName VARCHAR(50) NOT NULL,
-                        LastName  VARCHAR(50) NOT NULL,
-                        Name      VARCHAR(100) NOT NULL,
-                        Email     VARCHAR(100),
-                        CreatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    );
-                    """)
+        sql_cur.execute("""
+                        CREATE TABLE Customers
+                        (
+                            Id        INT AUTO_INCREMENT PRIMARY KEY,
+                            FirstName VARCHAR(50) NOT NULL,
+                            LastName  VARCHAR(50) NOT NULL,
+                            Name      VARCHAR(100) NOT NULL,
+                            Email     VARCHAR(100),
+                            CreatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        );
+                        """)
 
-    sql_cur.executemany(
-        "INSERT INTO Customers (FirstName, LastName, Name, Email) VALUES (%s, %s, %s, %s)",
-        [("Alice", "Johnson", "Alice Johnson", "alice@example.com"),
-         ("Bob", "Smith", "Bob Smith", "bob@example.com"),
-         ("Charlie", "Brown", "Charlie Brown", None)]
-    )
+        sql_cur.executemany(
+            "INSERT INTO Customers (FirstName, LastName, Name, Email) VALUES (%s, %s, %s, %s)",
+            [
+                ("Alice", "Johnson", "Alice Johnson", "alice@example.com"),
+                ("Bob", "Smith", "Bob Smith", "bob@example.com"),
+                ("Charlie", "Brown", "Charlie Brown", None),
+            ],
+        )
 
-    sql_cur.execute("""
-                    CREATE TABLE ProductsCache
-                    (
-                        id          INT PRIMARY KEY,
-                        name        VARCHAR(100) NOT NULL,
-                        price       DECIMAL(10, 4) NOT NULL,
-                        description TEXT
-                    );
-                    """)
+        sql_cur.execute("""
+                        CREATE TABLE ProductsCache
+                        (
+                            id          INT PRIMARY KEY,
+                            name        VARCHAR(100) NOT NULL,
+                            price       DECIMAL(10, 4) NOT NULL,
+                            description TEXT
+                        );
+                        """)
 
-    sql_cur.executemany(
-        "INSERT INTO ProductsCache (id, name, price, description) VALUES (%s, %s, %s, %s)",
-        [(1, "Widget", 9.99, "A standard widget."),
-         (2, "Gadget", 14.99, "A useful gadget."),
-         (3, "Tool", 24.99, None)]
-    )
+        sql_cur.executemany(
+            "INSERT INTO ProductsCache (id, name, price, description) VALUES (%s, %s, %s, %s)",
+            [
+                (1, "Widget", 9.99, "A standard widget."),
+                (2, "Gadget", 14.99, "A useful gadget."),
+                (3, "Tool", 24.99, None),
+            ],
+        )
 
-    sql_cur.execute("""
-                    CREATE TABLE Sales
-                    (
-                        Id           INT AUTO_INCREMENT PRIMARY KEY,
-                        customer_id  INT            NOT NULL,
-                        product_id   INT            NOT NULL,
-                        quantity     INT            NOT NULL DEFAULT 1,
-                        unit_price   DECIMAL(10, 4) NOT NULL,
-                        total_price  DECIMAL(10, 4) NOT NULL,
-                        sale_date    TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
-                        FOREIGN KEY (customer_id) REFERENCES Customers(Id) ON DELETE CASCADE,
-                        FOREIGN KEY (product_id) REFERENCES ProductsCache(id) ON DELETE CASCADE
-                    );
-                    """)
+        sql_cur.execute("""
+                        CREATE TABLE Sales
+                        (
+                            Id           INT AUTO_INCREMENT PRIMARY KEY,
+                            customer_id  INT            NOT NULL,
+                            product_id   INT            NOT NULL,
+                            quantity     INT            NOT NULL DEFAULT 1,
+                            unit_price   DECIMAL(10, 4) NOT NULL,
+                            total_price  DECIMAL(10, 4) NOT NULL,
+                            sale_date    TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
+                            FOREIGN KEY (customer_id) REFERENCES Customers(Id) ON DELETE CASCADE,
+                            FOREIGN KEY (product_id) REFERENCES ProductsCache(id) ON DELETE CASCADE
+                        );
+                        """)
 
-    sql_cur.executemany(
-        "INSERT INTO Sales (customer_id, product_id, quantity, unit_price, total_price) VALUES (%s, %s, %s, %s, %s)",
-        [(1, 1, 2, 9.99, 19.98),
-         (2, 2, 1, 14.99, 14.99),
-         (3, 3, 3, 24.99, 74.97)]
-    )
+        sql_cur.executemany(
+            "INSERT INTO Sales (customer_id, product_id, quantity, unit_price, total_price) VALUES (%s, %s, %s, %s, %s)",
+            [(1, 1, 2, 9.99, 19.98), (2, 2, 1, 14.99, 14.99), (3, 3, 3, 24.99, 74.97)],
+        )
 
-    sql_cur.execute("""
-    CREATE TABLE IF NOT EXISTS CarePlan (
-        ID INT AUTO_INCREMENT PRIMARY KEY,
-        ActualReleaseDate DATE,
-        NameOfYouth VARCHAR(255),
-        RaceEthnicity VARCHAR(100),
-        MediCalID VARCHAR(50),
-        ResidentialAddress TEXT,
-        Telephone VARCHAR(20),
-        MediCalHealthPlan VARCHAR(100),
-        HealthScreenings TEXT,
-        HealthAssessments TEXT,
-        ChronicConditions TEXT,
-        PrescribedMedications TEXT,
-        Notes TEXT,
-        CarePlanNotes TEXT,
-        CreatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        UpdatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    );
-    """)
+        sql_cur.execute("""
+        CREATE TABLE IF NOT EXISTS CarePlan (
+            ID INT AUTO_INCREMENT PRIMARY KEY,
+            ActualReleaseDate DATE,
+            NameOfYouth VARCHAR(255),
+            RaceEthnicity VARCHAR(100),
+            MediCalID VARCHAR(50),
+            ResidentialAddress TEXT,
+            Telephone VARCHAR(20),
+            MediCalHealthPlan VARCHAR(100),
+            HealthScreenings TEXT,
+            HealthAssessments TEXT,
+            ChronicConditions TEXT,
+            PrescribedMedications TEXT,
+            Notes TEXT,
+            CarePlanNotes TEXT,
+            CreatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UpdatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+        );
+        """)
 
-    df = pd.read_csv("output.tsv", sep="\t")
-    insert_sql = """
+        if os.path.exists(TSV_FILE):
+            df = pd.read_csv(TSV_FILE, sep="\t")
+            df = df.where(pd.notnull(df), None)
+
+            insert_sql = """
                 INSERT INTO CarePlan (
                     ActualReleaseDate, NameOfYouth, RaceEthnicity, MediCalID,
                     ResidentialAddress, Telephone, MediCalHealthPlan, HealthScreenings,
                     HealthAssessments, ChronicConditions, PrescribedMedications,
                     Notes, CarePlanNotes
                 ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """
+            """
 
-    for _, row in df.iterrows():
-        sql_cur.execute(insert_sql, (
-        row.get('ActualReleaseDate'),
-        row.get('NameOfYouth'),
-        row.get('RaceEthnicity'),
-        row.get('MediCalID'),
-        row.get('ResidentialAddress'),
-        row.get('Telephone'),
-        row.get('MediCalHealthPlan'),
-        row.get('HealthScreenings'),
-        row.get('HealthAssessments'),
-        row.get('ChronicConditions'),
-        row.get('PrescribedMedications'),
-        row.get('Notes'),
-        row.get('CarePlanNotes')
-        ))
-    
-    sql_cur.execute("""
-        CREATE TABLE IF NOT EXISTS CallLogs (
-            LogID INT AUTO_INCREMENT PRIMARY KEY,
-            CallDate DATETIME NOT NULL,
-            CustomerID INT,
-            AgentName VARCHAR(100),
-            CallDuration INT,
-            CallType VARCHAR(50),
-            CallStatus VARCHAR(50),
-            IssueCategory VARCHAR(100),
-            ResolutionStatus VARCHAR(50),
-            SentimentScore DECIMAL(3,2),
-            CallNotes TEXT,
-            CallTranscript TEXT,
-            WaitTime INT,
-            TransferCount INT DEFAULT 0,
-            FOREIGN KEY (CustomerID) REFERENCES Customers(Id) ON DELETE SET NULL,
-            INDEX idx_call_date (CallDate),
-            INDEX idx_customer (CustomerID),
-            INDEX idx_category (IssueCategory),
-            FULLTEXT INDEX idx_transcript (CallTranscript)
-        );
-    """)
+            for _, row in df.iterrows():
+                sql_cur.execute(
+                    insert_sql,
+                    (
+                        row.get("ActualReleaseDate"),
+                        row.get("NameOfYouth"),
+                        row.get("RaceEthnicity"),
+                        row.get("MediCalID"),
+                        row.get("ResidentialAddress"),
+                        row.get("Telephone"),
+                        row.get("MediCalHealthPlan"),
+                        row.get("HealthScreenings"),
+                        row.get("HealthAssessments"),
+                        row.get("ChronicConditions"),
+                        row.get("PrescribedMedications"),
+                        row.get("Notes"),
+                        row.get("CarePlanNotes"),
+                    ),
+                )
 
-    call_log_data = []
-    agents = ['Sarah Chen', 'Mike Johnson', 'Emily Davis', 'James Wilson',
-              'Lisa Anderson', 'David Martinez', 'Jennifer Brown', 'Robert Taylor']
-    call_types = ['inbound', 'outbound', 'transfer']
-    call_statuses = ['completed', 'dropped', 'voicemail']
-    issue_categories = ['billing', 'technical', 'product_inquiry', 'complaint',
-                        'order_status', 'account', 'refund', 'general']
-    resolution_statuses = ['resolved', 'escalated', 'pending', 'follow_up']
+            print(f"✓ Seeded {len(df)} care plans")
+        else:
+            print(f"⚠ Skipping care plan seeding - {TSV_FILE} not found")
 
-    base_date = datetime.now() - timedelta(days=90)
+        sql_cur.execute("""
+            CREATE TABLE IF NOT EXISTS CallLogs (
+                LogID INT AUTO_INCREMENT PRIMARY KEY,
+                CallDate DATETIME NOT NULL,
+                CustomerID INT,
+                AgentName VARCHAR(100),
+                CallDuration INT,
+                CallType VARCHAR(50),
+                CallStatus VARCHAR(50),
+                IssueCategory VARCHAR(100),
+                ResolutionStatus VARCHAR(50),
+                SentimentScore DECIMAL(3,2),
+                CallNotes TEXT,
+                CallTranscript TEXT,
+                WaitTime INT,
+                TransferCount INT DEFAULT 0,
+                FOREIGN KEY (CustomerID) REFERENCES Customers(Id) ON DELETE SET NULL,
+                INDEX idx_call_date (CallDate),
+                INDEX idx_customer (CustomerID),
+                INDEX idx_category (IssueCategory),
+                FULLTEXT INDEX idx_transcript (CallTranscript)
+            );
+        """)
 
-    for i in range(300):
-        call_date = base_date + timedelta(
-            days=random.randint(0, 89),
-            hours=random.randint(8, 20),
-            minutes=random.randint(0, 59)
+        call_log_data = []
+        agents = [
+            "Sarah Chen",
+            "Mike Johnson",
+            "Emily Davis",
+            "James Wilson",
+            "Lisa Anderson",
+            "David Martinez",
+            "Jennifer Brown",
+            "Robert Taylor",
+        ]
+        call_types = ["inbound", "outbound", "transfer"]
+        call_statuses = ["completed", "dropped", "voicemail"]
+        issue_categories = [
+            "billing",
+            "technical",
+            "product_inquiry",
+            "complaint",
+            "order_status",
+            "account",
+            "refund",
+            "general",
+        ]
+        resolution_statuses = ["resolved", "escalated", "pending", "follow_up"]
+
+        base_date = datetime.now() - timedelta(days=90)
+
+        for i in range(300):
+            call_date = base_date + timedelta(
+                days=random.randint(0, 89),
+                hours=random.randint(8, 20),
+                minutes=random.randint(0, 59),
+            )
+
+            agent = random.choice(agents)
+            duration = random.randint(30, 1800)
+            issue = random.choice(issue_categories)
+            resolution = random.choice(resolution_statuses)
+            sentiment = round(random.uniform(-0.5, 1.0), 2)
+
+            transcript = generate_call_transcript(
+                issue, resolution, sentiment, agent, duration
+            )
+
+            call_notes = f"Customer called regarding {issue} issue. {random.choice(['Issue resolved successfully.', 'Escalated to supervisor.', 'Follow-up required.', 'Customer satisfied with resolution.'])}"
+
+            call_log_data.append(
+                (
+                    call_date,
+                    random.randint(1, 3),
+                    agent,
+                    duration,
+                    random.choice(call_types),
+                    random.choice(call_statuses),
+                    issue,
+                    resolution,
+                    sentiment,
+                    call_notes,
+                    transcript,
+                    random.randint(0, 300),
+                    random.randint(0, 3),
+                )
+            )
+
+        sql_cur.executemany(
+            """
+            INSERT INTO CallLogs (CallDate, CustomerID, AgentName, CallDuration, CallType,
+                                CallStatus, IssueCategory, ResolutionStatus, SentimentScore,
+                                CallNotes, CallTranscript, WaitTime, TransferCount)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+            call_log_data,
         )
 
-        agent = random.choice(agents)
-        duration = random.randint(30, 1800)
-        issue = random.choice(issue_categories)
-        resolution = random.choice(resolution_statuses)
-        sentiment = round(random.uniform(-0.5, 1.0), 2)
+        sql_cnx.close()
 
-        transcript = generate_call_transcript(issue, resolution, sentiment, agent, duration)
+        pg_cnxn = get_pg_conn()
+        pg_cnxn.autocommit = True
+        pg_cur = pg_cnxn.cursor()
+        pg_cur.execute("DROP TABLE IF EXISTS products CASCADE;")
+        pg_cur.execute("""
+            CREATE TABLE products (
+                id SERIAL PRIMARY KEY,
+                name TEXT NOT NULL,
+                price NUMERIC(10, 2) NOT NULL,
+                description TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+        """)
+        pg_cur.executemany(
+            "INSERT INTO products (name, price, description) VALUES (%s, %s, %s)",
+            [
+                ("Widget", 9.99, "A standard widget."),
+                ("Gadget", 14.99, "A useful gadget."),
+                ("Tool", 24.99, "A handy tool."),
+            ],
+        )
+        pg_cnxn.close()
 
-        call_notes = f"Customer called regarding {issue} issue. {random.choice(['Issue resolved successfully.', 'Escalated to supervisor.', 'Follow-up required.', 'Customer satisfied with resolution.'])}"
+        sales_cnxn = get_pg_sales_conn()
+        sales_cnxn.autocommit = True
+        sales_cur = sales_cnxn.cursor()
+        sales_cur.execute("DROP TABLE IF EXISTS sales;")
+        sales_cur.execute("""
+                        CREATE TABLE sales
+                        (
+                            id           SERIAL PRIMARY KEY,
+                            customer_id  INT            NOT NULL,
+                            product_id   INT            NOT NULL,
+                            quantity     INT            NOT NULL DEFAULT 1,
+                            unit_price   NUMERIC(10, 4) NOT NULL,
+                            total_amount NUMERIC(10, 4) NOT NULL,
+                            sale_date    TIMESTAMP               DEFAULT CURRENT_TIMESTAMP
+                        );
+                        """)
+        sales_cur.executemany(
+            "INSERT INTO sales (customer_id, product_id, quantity, unit_price, total_amount) VALUES (%s, %s, %s, %s, %s)",
+            [(1, 1, 2, 9.99, 19.98), (2, 2, 1, 14.99, 14.99), (3, 3, 3, 24.99, 74.97)],
+        )
+        sales_cnxn.close()
+        print("✓ MySQL customers seeded")
+        print("✓ MySQL products cache seeded")
+        print("✓ MySQL sales seeded")
+        print("✓ MySQL care plans seeded")
+        print("✓ MySQL call logs seeded")
+        print("✓ PostgreSQL products seeded")
+        print("✓ PostgreSQL sales seeded")
+    except FileNotFoundError as e:
+        print(f"❌ SEED FAILED: Missing file - {e}")
+        raise
+    except Exception as e:
+        print(f"❌ SEED FAILED: {e}")
+        import traceback
 
-        call_log_data.append((
-            call_date,
-            random.randint(1, 3),
-            agent,
-            duration,
-            random.choice(call_types),
-            random.choice(call_statuses),
-            issue,
-            resolution,
-            sentiment,
-            call_notes,
-            transcript,
-            random.randint(0, 300),
-            random.randint(0, 3)
-        ))
-
-    sql_cur.executemany("""
-        INSERT INTO CallLogs (CallDate, CustomerID, AgentName, CallDuration, CallType,
-                             CallStatus, IssueCategory, ResolutionStatus, SentimentScore,
-                             CallNotes, CallTranscript, WaitTime, TransferCount)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-    """, call_log_data)
-
-    sql_cnx.close()
-
-    pg_cnxn = get_pg_conn()
-    pg_cnxn.autocommit = True
-    pg_cur = pg_cnxn.cursor()
-    pg_cur.execute("DROP TABLE IF EXISTS products CASCADE;")
-    pg_cur.execute("""
-                   CREATE TABLE products
-                   (
-                       id          SERIAL PRIMARY KEY,
-                       name        TEXT           NOT NULL,
-                       price       NUMERIC(10, 4) NOT NULL,
-                       description TEXT
-                   );
-                   """)
-    pg_cur.executemany(
-        "INSERT INTO products (name, price, description) VALUES (%s, %s, %s)",
-        [("Widget", 9.99, "A standard widget."),
-         ("Gadget", 14.99, "A useful gadget."),
-         ("Tool", 24.99, "A handy tool.")]
-    )
-    pg_cnxn.close()
-
-    sales_cnxn = get_pg_sales_conn()
-    sales_cnxn.autocommit = True
-    sales_cur = sales_cnxn.cursor()
-    sales_cur.execute("DROP TABLE IF EXISTS sales;")
-    sales_cur.execute("""
-                      CREATE TABLE sales
-                      (
-                          id           SERIAL PRIMARY KEY,
-                          customer_id  INT            NOT NULL,
-                          product_id   INT            NOT NULL,
-                          quantity     INT            NOT NULL DEFAULT 1,
-                          unit_price   NUMERIC(10, 4) NOT NULL,
-                          total_amount NUMERIC(10, 4) NOT NULL,
-                          sale_date    TIMESTAMP               DEFAULT CURRENT_TIMESTAMP
-                      );
-                      """)
-    sales_cur.executemany(
-        "INSERT INTO sales (customer_id, product_id, quantity, unit_price, total_amount) VALUES (%s, %s, %s, %s, %s)",
-        [(1, 1, 2, 9.99, 19.98),
-         (2, 2, 1, 14.99, 14.99),
-         (3, 3, 3, 24.99, 74.97)]
-    )
-    sales_cnxn.close()
+        traceback.print_exc()
+        raise
 
 
 def get_customer_id_by_name(name: str) -> Optional[int]:
@@ -534,7 +593,9 @@ def validate_customer_exists(customer_id: int) -> bool:
     try:
         mysql_cnxn = get_mysql_conn()
         mysql_cur = mysql_cnxn.cursor()
-        mysql_cur.execute("SELECT COUNT(*) FROM Customers WHERE Id = %s", (customer_id,))
+        mysql_cur.execute(
+            "SELECT COUNT(*) FROM Customers WHERE Id = %s", (customer_id,)
+        )
         result = mysql_cur.fetchone()
         mysql_cnxn.close()
         return result[0] > 0 if result else False
@@ -559,7 +620,10 @@ def find_customer_by_name_enhanced(name: str) -> dict:
         mysql_cnxn = get_mysql_conn()
         mysql_cur = mysql_cnxn.cursor()
         all_matches = []
-        mysql_cur.execute("SELECT Id, Name, Email FROM Customers WHERE LOWER(Name) = LOWER(%s)", (name,))
+        mysql_cur.execute(
+            "SELECT Id, Name, Email FROM Customers WHERE LOWER(Name) = LOWER(%s)",
+            (name,),
+        )
         exact_matches = mysql_cur.fetchall()
 
         if exact_matches:
@@ -570,49 +634,61 @@ def find_customer_by_name_enhanced(name: str) -> dict:
                     "multiple_matches": False,
                     "customer_id": exact_matches[0][0],
                     "customer_name": exact_matches[0][1],
-                    "customer_email": exact_matches[0][2]
+                    "customer_email": exact_matches[0][2],
                 }
             else:
                 for match in exact_matches:
-                    all_matches.append({
-                        "id": match[0],
-                        "name": match[1],
-                        "email": match[2],
-                        "match_type": "exact_full_name"
-                    })
+                    all_matches.append(
+                        {
+                            "id": match[0],
+                            "name": match[1],
+                            "email": match[2],
+                            "match_type": "exact_full_name",
+                        }
+                    )
 
         if not exact_matches:
-            mysql_cur.execute("""
+            mysql_cur.execute(
+                """
                 SELECT Id, Name, Email FROM Customers
                 WHERE LOWER(FirstName) = LOWER(%s)
                    OR LOWER(LastName) = LOWER(%s)
-            """, (name, name))
+            """,
+                (name, name),
+            )
             name_matches = mysql_cur.fetchall()
 
             for match in name_matches:
-                all_matches.append({
-                    "id": match[0],
-                    "name": match[1],
-                    "email": match[2],
-                    "match_type": "exact_name_part"
-                })
+                all_matches.append(
+                    {
+                        "id": match[0],
+                        "name": match[1],
+                        "email": match[2],
+                        "match_type": "exact_name_part",
+                    }
+                )
 
         if not all_matches:
-            mysql_cur.execute("""
+            mysql_cur.execute(
+                """
                 SELECT Id, Name, Email FROM Customers
                 WHERE LOWER(Name) LIKE LOWER(%s)
                    OR LOWER(FirstName) LIKE LOWER(%s)
                    OR LOWER(LastName) LIKE LOWER(%s)
-            """, (f"%{name}%", f"%{name}%", f"%{name}%"))
+            """,
+                (f"%{name}%", f"%{name}%", f"%{name}%"),
+            )
             partial_matches = mysql_cur.fetchall()
 
             for match in partial_matches:
-                all_matches.append({
-                    "id": match[0],
-                    "name": match[1],
-                    "email": match[2],
-                    "match_type": "partial"
-                })
+                all_matches.append(
+                    {
+                        "id": match[0],
+                        "name": match[1],
+                        "email": match[2],
+                        "match_type": "partial",
+                    }
+                )
 
         mysql_cnxn.close()
 
@@ -626,14 +702,14 @@ def find_customer_by_name_enhanced(name: str) -> dict:
                 "multiple_matches": False,
                 "customer_id": match["id"],
                 "customer_name": match["name"],
-                "customer_email": match["email"]
+                "customer_email": match["email"],
             }
 
         return {
             "found": True,
             "multiple_matches": True,
             "matches": all_matches,
-            "error": f"Multiple customers found matching '{name}'"
+            "error": f"Multiple customers found matching '{name}'",
         }
 
     except Exception as e:
@@ -651,14 +727,19 @@ def find_product_by_name(name: str) -> dict:
             pg_cnxn.close()
             return {"id": result[0], "name": result[1], "found": True}
 
-        pg_cur.execute("SELECT id, name FROM products WHERE LOWER(name) = LOWER(%s)", (name,))
+        pg_cur.execute(
+            "SELECT id, name FROM products WHERE LOWER(name) = LOWER(%s)", (name,)
+        )
         result = pg_cur.fetchone()
 
         if result:
             pg_cnxn.close()
             return {"id": result[0], "name": result[1], "found": True}
 
-        pg_cur.execute("SELECT id, name FROM products WHERE LOWER(name) LIKE LOWER(%s)", (f"%{name}%",))
+        pg_cur.execute(
+            "SELECT id, name FROM products WHERE LOWER(name) LIKE LOWER(%s)",
+            (f"%{name}%",),
+        )
         result = pg_cur.fetchone()
 
         if result:
@@ -674,13 +755,13 @@ def find_product_by_name(name: str) -> dict:
 
 @mcp.tool()
 async def sqlserver_crud(
-        operation: str,
-        name: str = None,
-        email: str = None,
-        limit: int = 10,
-        customer_id: int = None,
-        new_email: str = None,
-        table_name: str = None,
+    operation: str,
+    name: str = None,
+    email: str = None,
+    limit: int = 10,
+    customer_id: int = None,
+    new_email: str = None,
+    table_name: str = None,
 ) -> Any:
     cnxn = get_mysql_conn()
     cur = cnxn.cursor()
@@ -692,12 +773,15 @@ async def sqlserver_crud(
 
         search_name = name.strip()
 
-        cur.execute("""
+        cur.execute(
+            """
             SELECT Id, Name, Email FROM Customers
             WHERE LOWER(Name) = LOWER(%s)
                OR LOWER(FirstName) = LOWER(%s)
                OR LOWER(Name) LIKE LOWER(%s)
-        """, (search_name, search_name, f"%{search_name}%"))
+        """,
+            (search_name, search_name, f"%{search_name}%"),
+        )
 
         existing_customers = cur.fetchall()
 
@@ -709,15 +793,19 @@ async def sqlserver_crud(
                 existing_customer = existing_customers[0]
                 if existing_customer[2]:
                     cnxn.close()
-                    return {"sql": None,
-                            "result": f"ℹ️ Customer '{existing_customer[1]}' already has email '{existing_customer[2]}'. If you want to update it, please specify the full name."}
+                    return {
+                        "sql": None,
+                        "result": f"ℹ️ Customer '{existing_customer[1]}' already has email '{existing_customer[2]}'. If you want to update it, please specify the full name.",
+                    }
                 else:
                     sql_query = "UPDATE Customers SET Email = %s WHERE Id = %s"
                     cur.execute(sql_query, (email, existing_customer[0]))
                     cnxn.commit()
                     cnxn.close()
-                    return {"sql": sql_query,
-                            "result": f"✅ Email '{email}' added to existing customer '{existing_customer[1]}'."}
+                    return {
+                        "sql": sql_query,
+                        "result": f"✅ Email '{email}' added to existing customer '{existing_customer[1]}'.",
+                    }
 
             elif len(existing_customers) > 1:
                 customer_list = []
@@ -727,10 +815,12 @@ async def sqlserver_crud(
 
                 customer_details = "\n".join(customer_list)
                 cnxn.close()
-                return {"sql": None,
-                        "result": f"❓ Multiple customers found with name '{search_name}':\n{customer_details}\n\nPlease specify the full name (first and last name) to identify which customer you want to add the email to, or use a different name if you want to create a new customer."}
+                return {
+                    "sql": None,
+                    "result": f"❓ Multiple customers found with name '{search_name}':\n{customer_details}\n\nPlease specify the full name (first and last name) to identify which customer you want to add the email to, or use a different name if you want to create a new customer.",
+                }
 
-        name_parts = name.split(' ', 1)
+        name_parts = name.split(" ", 1)
         first_name = name_parts[0]
         last_name = name_parts[1] if len(name_parts) > 1 else ""
 
@@ -738,7 +828,10 @@ async def sqlserver_crud(
         cur.execute(sql_query, (first_name, last_name, name, email))
         cnxn.commit()
         cnxn.close()
-        return {"sql": sql_query, "result": f"✅ New customer '{name}' created with email '{email}'."}
+        return {
+            "sql": sql_query,
+            "result": f"✅ New customer '{name}' created with email '{email}'.",
+        }
 
     elif operation == "read":
         if name:
@@ -769,7 +862,7 @@ async def sqlserver_crud(
                 "LastName": r[2],
                 "Name": r[3],
                 "Email": r[4],
-                "CreatedAt": r[5].isoformat()
+                "CreatedAt": r[5].isoformat(),
             }
             for r in rows
         ]
@@ -788,13 +881,16 @@ async def sqlserver_crud(
                 customer_id = customer_info["customer_id"]
                 customer_name = customer_info["customer_name"]
             except Exception as search_error:
-                cur.execute("""
+                cur.execute(
+                    """
                     SELECT Id, Name FROM Customers
                     WHERE LOWER(Name) = LOWER(%s)
                        OR LOWER(FirstName) = LOWER(%s)
                        OR LOWER(LastName) = LOWER(%s)
                     LIMIT 1
-                """, (name, name, name))
+                """,
+                    (name, name, name),
+                )
                 result = cur.fetchone()
 
                 if result:
@@ -806,27 +902,39 @@ async def sqlserver_crud(
 
         if not customer_id or not new_email:
             cnxn.close()
-            return {"sql": None, "result": "❌ 'customer_id' (or 'name') and 'new_email' required for update."}
+            return {
+                "sql": None,
+                "result": "❌ 'customer_id' (or 'name') and 'new_email' required for update.",
+            }
 
         cur.execute("SELECT Name, Email FROM Customers WHERE Id = %s", (customer_id,))
         existing_customer = cur.fetchone()
 
         if not existing_customer:
             cnxn.close()
-            return {"sql": None, "result": f"❌ Customer with ID {customer_id} not found."}
+            return {
+                "sql": None,
+                "result": f"❌ Customer with ID {customer_id} not found.",
+            }
 
         if not customer_name:
             customer_name = existing_customer[0]
 
         if existing_customer[1] == new_email:
             cnxn.close()
-            return {"sql": None, "result": f"ℹ️ Customer '{customer_name}' already has email '{new_email}'."}
+            return {
+                "sql": None,
+                "result": f"ℹ️ Customer '{customer_name}' already has email '{new_email}'.",
+            }
 
         sql_query = "UPDATE Customers SET Email = %s WHERE Id = %s"
         cur.execute(sql_query, (new_email, customer_id))
         cnxn.commit()
         cnxn.close()
-        return {"sql": sql_query, "result": f"✅ Customer '{customer_name}' email updated to '{new_email}'."}
+        return {
+            "sql": sql_query,
+            "result": f"✅ Customer '{customer_name}' email updated to '{new_email}'.",
+        }
 
     elif operation == "delete":
         customer_name = None
@@ -840,13 +948,16 @@ async def sqlserver_crud(
                 customer_id = customer_info["customer_id"]
                 customer_name = customer_info["customer_name"]
             except Exception as search_error:
-                cur.execute("""
+                cur.execute(
+                    """
                     SELECT Id, Name FROM Customers
                     WHERE LOWER(Name) = LOWER(%s)
                        OR LOWER(FirstName) = LOWER(%s)
                        OR LOWER(LastName) = LOWER(%s)
                     LIMIT 1
-                """, (name, name, name))
+                """,
+                    (name, name, name),
+                )
                 result = cur.fetchone()
 
                 if result:
@@ -861,7 +972,10 @@ async def sqlserver_crud(
             customer_name = result[0] if result else f"Customer {customer_id}"
         else:
             cnxn.close()
-            return {"sql": None, "result": "❌ 'customer_id' or 'name' required for delete."}
+            return {
+                "sql": None,
+                "result": "❌ 'customer_id' or 'name' required for delete.",
+            }
 
         sql_query = "DELETE FROM Customers WHERE Id = %s"
         cur.execute(sql_query, (customer_id,))
@@ -881,7 +995,7 @@ async def sqlserver_crud(
                 "Null": r[2],
                 "Key": r[3],
                 "Default": r[4],
-                "Extra": r[5]
+                "Extra": r[5],
             }
             for r in rows
         ]
@@ -895,14 +1009,14 @@ async def sqlserver_crud(
 
 @mcp.tool()
 async def postgresql_crud(
-        operation: str,
-        name: str = None,
-        price: float = None,
-        description: str = None,
-        limit: int = 10,
-        product_id: int = None,
-        new_price: float = None,
-        table_name: str = None,
+    operation: str,
+    name: str = None,
+    price: float = None,
+    description: str = None,
+    limit: int = 10,
+    product_id: int = None,
+    new_price: float = None,
+    table_name: str = None,
 ) -> Any:
     cnxn = get_pg_conn()
     cur = cnxn.cursor()
@@ -911,7 +1025,9 @@ async def postgresql_crud(
         if not name or price is None:
             cnxn.close()
             return {"sql": None, "result": "❌ 'name' and 'price' required for create."}
-        sql_query = "INSERT INTO products (name, price, description) VALUES (%s, %s, %s)"
+        sql_query = (
+            "INSERT INTO products (name, price, description) VALUES (%s, %s, %s)"
+        )
         cur.execute(sql_query, (name, price, description))
         cnxn.commit()
         result = f"✅ Product '{name}' added with price ${price:.2f}."
@@ -955,7 +1071,10 @@ async def postgresql_crud(
 
         if not product_id or new_price is None:
             cnxn.close()
-            return {"sql": None, "result": "❌ 'product_id' (or 'name') and 'new_price' required for update."}
+            return {
+                "sql": None,
+                "result": "❌ 'product_id' (or 'name') and 'new_price' required for update.",
+            }
 
         sql_query = "UPDATE products SET price = %s WHERE id = %s"
         cur.execute(sql_query, (new_price, product_id))
@@ -966,7 +1085,10 @@ async def postgresql_crud(
         product_name = product_name[0] if product_name else f"Product {product_id}"
 
         cnxn.close()
-        return {"sql": sql_query, "result": f"✅ Product '{product_name}' price updated to ${new_price:.2f}."}
+        return {
+            "sql": sql_query,
+            "result": f"✅ Product '{product_name}' price updated to ${new_price:.2f}.",
+        }
 
     elif operation == "delete":
         if not product_id and name:
@@ -982,7 +1104,10 @@ async def postgresql_crud(
             product_name = result[0] if result else f"Product {product_id}"
         else:
             cnxn.close()
-            return {"sql": None, "result": "❌ 'product_id' or 'name' required for delete."}
+            return {
+                "sql": None,
+                "result": "❌ 'product_id' or 'name' required for delete.",
+            }
 
         sql_query = "DELETE FROM products WHERE id = %s"
         cur.execute(sql_query, (product_id,))
@@ -1001,12 +1126,7 @@ async def postgresql_crud(
         cur.execute(sql_query, (table,))
         rows = cur.fetchall()
         result = [
-            {
-                "Column": r[0],
-                "Type": r[1],
-                "Nullable": r[2],
-                "Default": r[3]
-            }
+            {"Column": r[0], "Type": r[1], "Nullable": r[2], "Default": r[3]}
             for r in rows
         ]
         cnxn.close()
@@ -1019,31 +1139,34 @@ async def postgresql_crud(
 
 @mcp.tool()
 async def sales_crud(
-        operation: str,
-        customer_id: int = None,
-        product_id: int = None,
-        quantity: int = 1,
-        unit_price: float = None,
-        total_amount: float = None,
-        sale_id: int = None,
-        new_quantity: int = None,
-        table_name: str = None,
-        display_format: str = None,
-        customer_name: str = None,
-        product_name: str = None,
-        email: str = None,
-        total_price: float = None,
-        columns: str = None,
-        where_clause: str = None,
-        filter_conditions: dict = None,
-        limit: int = None
+    operation: str,
+    customer_id: int = None,
+    product_id: int = None,
+    quantity: int = 1,
+    unit_price: float = None,
+    total_amount: float = None,
+    sale_id: int = None,
+    new_quantity: int = None,
+    table_name: str = None,
+    display_format: str = None,
+    customer_name: str = None,
+    product_name: str = None,
+    email: str = None,
+    total_price: float = None,
+    columns: str = None,
+    where_clause: str = None,
+    filter_conditions: dict = None,
+    limit: int = None,
 ) -> Any:
     sales_cnxn = get_mysql_conn()
     sales_cur = sales_cnxn.cursor()
 
     if operation == "create":
         if not customer_id or not product_id:
-            return {"sql": None, "result": "❌ 'customer_id' and 'product_id' required for create."}
+            return {
+                "sql": None,
+                "result": "❌ 'customer_id' and 'product_id' required for create.",
+            }
 
         if not validate_customer_exists(customer_id):
             return {"sql": None, "result": f"❌ Customer ID {customer_id} not found."}
@@ -1062,19 +1185,27 @@ async def sales_crud(
             customer_id = get_customer_id_by_name(customer_name)
             if not customer_id:
                 sales_cnxn.close()
-                return {"sql": None, "result": f"❌ Customer with name '{customer_name}' not found."}
+                return {
+                    "sql": None,
+                    "result": f"❌ Customer with name '{customer_name}' not found.",
+                }
 
         if not product_id and product_name:
             product_id = get_product_id_by_name(product_name)
             if not product_id:
                 sales_cnxn.close()
-                return {"sql": None, "result": f"❌ Product with name '{product_name}' not found."}
+                return {
+                    "sql": None,
+                    "result": f"❌ Product with name '{product_name}' not found.",
+                }
 
         sql_query = """
             INSERT INTO Sales (customer_id, product_id, quantity, unit_price, total_price)
             VALUES (%s, %s, %s, %s, %s)
         """
-        sales_cur.execute(sql_query, (customer_id, product_id, quantity, unit_price, total_amount))
+        sales_cur.execute(
+            sql_query, (customer_id, product_id, quantity, unit_price, total_amount)
+        )
         sales_cnxn.commit()
 
         customer_name = get_customer_name(customer_id)
@@ -1086,7 +1217,10 @@ async def sales_crud(
     elif operation == "update":
         if not sale_id or new_quantity is None:
             sales_cnxn.close()
-            return {"sql": None, "result": "❌ 'sale_id' and 'new_quantity' required for update."}
+            return {
+                "sql": None,
+                "result": "❌ 'sale_id' and 'new_quantity' required for update.",
+            }
 
         sql_query = """
             UPDATE Sales
@@ -1130,7 +1264,7 @@ async def sales_crud(
             "sale_date": "s.sale_date",
             "date": "s.sale_date",
             "customer_email": "c.Email",
-            "email": "c.Email"
+            "email": "c.Email",
         }
 
         selected_columns = []
@@ -1140,10 +1274,17 @@ async def sales_crud(
             columns_clean = columns.strip()
 
             if "," in columns_clean:
-                requested_cols = [col.strip().lower().replace(" ", "_") for col in columns_clean.split(",") if
-                                  col.strip()]
+                requested_cols = [
+                    col.strip().lower().replace(" ", "_")
+                    for col in columns_clean.split(",")
+                    if col.strip()
+                ]
             else:
-                requested_cols = [col.strip().lower().replace(" ", "_") for col in columns_clean.split() if col.strip()]
+                requested_cols = [
+                    col.strip().lower().replace(" ", "_")
+                    for col in columns_clean.split()
+                    if col.strip()
+                ]
 
             for col in requested_cols:
                 matched = False
@@ -1153,9 +1294,12 @@ async def sales_crud(
                     matched = True
                 else:
                     for avail_col, db_col in available_columns.items():
-                        if (col in avail_col or avail_col in col or
-                                col.replace("_", "") in avail_col.replace("_", "") or
-                                avail_col.replace("_", "") in col.replace("_", "")):
+                        if (
+                            col in avail_col
+                            or avail_col in col
+                            or col.replace("_", "") in avail_col.replace("_", "")
+                            or avail_col.replace("_", "") in col.replace("_", "")
+                        ):
                             selected_columns.append(db_col)
                             column_aliases.append(avail_col)
                             matched = True
@@ -1163,14 +1307,32 @@ async def sales_crud(
 
         if not selected_columns:
             selected_columns = [
-                "s.Id", "c.Name", "p.name", "s.quantity", "s.unit_price", "s.total_price", "s.sale_date", "c.Email"
+                "s.Id",
+                "c.Name",
+                "p.name",
+                "s.quantity",
+                "s.unit_price",
+                "s.total_price",
+                "s.sale_date",
+                "c.Email",
             ]
             column_aliases = [
-                "sale_id", "customer_name", "product_name", "quantity", "unit_price", "total_price", "sale_date",
-                "email"
+                "sale_id",
+                "customer_name",
+                "product_name",
+                "quantity",
+                "unit_price",
+                "total_price",
+                "sale_date",
+                "email",
             ]
 
-        select_clause = ", ".join([f"{col} AS {alias}" for col, alias in zip(selected_columns, column_aliases)])
+        select_clause = ", ".join(
+            [
+                f"{col} AS {alias}"
+                for col, alias in zip(selected_columns, column_aliases)
+            ]
+        )
 
         base_sql = f"""
         SELECT  {select_clause}
@@ -1184,14 +1346,15 @@ async def sales_crud(
 
         if where_clause and where_clause.strip():
             import re
+
             clause = where_clause.strip().lower()
             where_conditions = []
 
             price_patterns = [
-                r'total[_\s]*price[_\s]*(>|>=|exceed[s]?|above|greater\s+than|more\s+than)\s*\$?(\d+(?:\.\d+)?)',
-                r'(>|>=|exceed[s]?|above|greater\s+than|more\s+than)\s*\$?(\d+(?:\.\d+)?)\s*total[_\s]*price',
-                r'total[_\s]*price[_\s]*(<|<=|below|less\s+than|under)\s*\$?(\d+(?:\.\d+)?)',
-                r'total[_\s]*price[_\s]*(=|equals?|is)\s*\$?(\d+(?:\.\d+)?)'
+                r"total[_\s]*price[_\s]*(>|>=|exceed[s]?|above|greater\s+than|more\s+than)\s*\$?(\d+(?:\.\d+)?)",
+                r"(>|>=|exceed[s]?|above|greater\s+than|more\s+than)\s*\$?(\d+(?:\.\d+)?)\s*total[_\s]*price",
+                r"total[_\s]*price[_\s]*(<|<=|below|less\s+than|under)\s*\$?(\d+(?:\.\d+)?)",
+                r"total[_\s]*price[_\s]*(=|equals?|is)\s*\$?(\d+(?:\.\d+)?)",
             ]
 
             for pattern in price_patterns:
@@ -1199,35 +1362,49 @@ async def sales_crud(
                 if match:
                     if len(match.groups()) == 2:
                         operator_text, value = match.groups()
-                        if any(word in operator_text for word in ['exceed', 'above', 'greater', 'more', '>']):
-                            operator = '>'
-                        elif any(word in operator_text for word in ['below', 'less', 'under', '<']):
-                            operator = '<'
-                        elif any(word in operator_text for word in ['equal', 'is', '=']):
-                            operator = '='
+                        if any(
+                            word in operator_text
+                            for word in ["exceed", "above", "greater", "more", ">"]
+                        ):
+                            operator = ">"
+                        elif any(
+                            word in operator_text
+                            for word in ["below", "less", "under", "<"]
+                        ):
+                            operator = "<"
+                        elif any(
+                            word in operator_text for word in ["equal", "is", "="]
+                        ):
+                            operator = "="
                         else:
-                            operator = '>'
+                            operator = ">"
 
                         where_conditions.append(f"s.total_price {operator} %s")
                         query_params.append(float(value))
                         break
 
             quantity_patterns = [
-                r'quantity[_\s]*(>|>=|greater\s+than|more\s+than|above)\s*(\d+)',
-                r'quantity[_\s]*(<|<=|less\s+than|below|under)\s*(\d+)',
-                r'quantity[_\s]*(=|equals?|is)\s*(\d+)'
+                r"quantity[_\s]*(>|>=|greater\s+than|more\s+than|above)\s*(\d+)",
+                r"quantity[_\s]*(<|<=|less\s+than|below|under)\s*(\d+)",
+                r"quantity[_\s]*(=|equals?|is)\s*(\d+)",
             ]
 
             for pattern in quantity_patterns:
                 match = re.search(pattern, clause)
                 if match:
                     operator_text, value = match.groups()
-                    if any(symbol in operator_text for symbol in ['>', 'greater', 'more', 'above']):
-                        operator = '>'
-                    elif any(symbol in operator_text for symbol in ['<', 'less', 'below', 'under']):
-                        operator = '<'
+                    if any(
+                        symbol in operator_text
+                        for symbol in [">", "greater", "more", "above"]
+                    ):
+                        operator = ">"
+                    elif any(
+                        symbol in operator_text
+                        for symbol in ["<", "less", "below", "under"]
+                    ):
+                        operator = "<"
                     else:
-                        operator = '='
+                        operator = "="
 
                     where_conditions.append(f"s.quantity {operator} %s")
                     query_params.append(int(value))
@@ -1237,14 +1414,14 @@ async def sales_crud(
                 r'customer[_\s]*name[_\s]*like[_\s]*["\']([^"\']+)["\']',
                 r'customer[_\s]*name[_\s]*=[_\s]*["\']([^"\']+)["\']',
                 r'customer[_\s]*=[_\s]*["\']([^"\']+)["\']',
-                r'customer[_\s]*name[_\s]*([a-zA-Z\s]+?)(?:\s|$)'
+                r"customer[_\s]*name[_\s]*([a-zA-Z\s]+?)(?:\s|$)",
             ]
 
             for pattern in customer_patterns:
                 match = re.search(pattern, clause)
                 if match:
                     name_value = match.group(1).strip()
-                    if 'like' in clause:
+                    if "like" in clause:
                         where_conditions.append("c.Name LIKE %s")
                         query_params.append(f"%{name_value}%")
                     else:
@@ -1255,14 +1432,14 @@ async def sales_crud(
             product_patterns = [
                 r'product[_\s]*name[_\s]*like[_\s]*["\']([^"\']+)["\']',
                 r'product[_\s]*name[_\s]*=[_\s]*["\']([^"\']+)["\']',
-                r'product[_\s]*=[_\s]*["\']([^"\']+)["\']'
+                r'product[_\s]*=[_\s]*["\']([^"\']+)["\']',
             ]
 
             for pattern in product_patterns:
                 match = re.search(pattern, clause)
                 if match:
                     product_value = match.group(1).strip()
-                    if 'like' in clause:
+                    if "like" in clause:
                         where_conditions.append("p.name LIKE %s")
                         query_params.append(f"%{product_value}%")
                     else:
@@ -1271,12 +1448,15 @@ async def sales_crud(
                     break
 
             if not where_conditions:
-                number_match = re.search(r'\$?(\d+(?:\.\d+)?)', clause)
+                number_match = re.search(r"\$?(\d+(?:\.\d+)?)", clause)
                 if number_match:
                     value = float(number_match.group(1))
-                    if any(word in clause for word in ['exceed', 'above', 'greater', 'more']):
+                    if any(
+                        word in clause
+                        for word in ["exceed", "above", "greater", "more"]
+                    ):
                         where_conditions.append("s.total_price > %s")
-                    elif any(word in clause for word in ['below', 'less', 'under']):
+                    elif any(word in clause for word in ["below", "less", "under"]):
                         where_conditions.append("s.total_price < %s")
                     else:
                         where_conditions.append("s.total_price > %s")
@@ -1330,10 +1510,14 @@ async def sales_crud(
 
                     if display_format == "Data Format Conversion":
                         if "date" in alias or "timestamp" in alias:
-                            value = value.strftime("%Y-%m-%d %H:%M:%S") if value else "N/A"
+                            value = (
+                                value.strftime("%Y-%m-%d %H:%M:%S") if value else "N/A"
+                            )
                     elif display_format == "Decimal Value Formatting":
                         if "price" in alias or "total" in alias or "amount" in alias:
-                            value = f"{float(value):.2f}" if value is not None else "0.00"
+                            value = (
+                                f"{float(value):.2f}" if value is not None else "0.00"
+                            )
                     elif display_format == "Null Value Removal/Handling":
                         if value is None:
                             value = "N/A"
@@ -1341,15 +1525,29 @@ async def sales_crud(
                     row_data[alias] = value
 
             if display_format == "String Concatenation":
-                if "customer_name" in row_data or ("first_name" in row_data and "last_name" in row_data):
+                if "customer_name" in row_data or (
+                    "first_name" in row_data and "last_name" in row_data
+                ):
                     if "first_name" in row_data and "last_name" in row_data:
-                        row_data["customer_full_name"] = f"{row_data['first_name']} {row_data['last_name']}"
+                        row_data["customer_full_name"] = (
+                            f"{row_data['first_name']} {row_data['last_name']}"
+                        )
 
                 if "product_name" in row_data and "product_description" in row_data:
-                    desc = row_data['product_description'] or 'No description'
-                    row_data["product_full_description"] = f"{row_data['product_name']} ({desc})"
+                    desc = row_data["product_description"] or "No description"
+                    row_data["product_full_description"] = (
+                        f"{row_data['product_name']} ({desc})"
+                    )
 
-                if all(field in row_data for field in ['customer_name', 'quantity', 'product_name', 'total_price']):
+                if all(
+                    field in row_data
+                    for field in [
+                        "customer_name",
+                        "quantity",
+                        "product_name",
+                        "total_price",
+                    ]
+                ):
                     row_data["sale_summary"] = (
                         f"{row_data['customer_name']} bought {row_data['quantity']} "
                         f"of {row_data['product_name']} for ${float(row_data['total_price']):.2f}"
@@ -1369,15 +1567,18 @@ async def sales_crud(
 
 @mcp.tool()
 async def careplan_crud(
-        operation: str,
-        columns: str = None,
-        where_clause: str = None,
-        limit: int = None,
-        care_plan_type: str = None,
-        status: str = None
+    operation: str,
+    columns: str = None,
+    where_clause: str = None,
+    limit: int = None,
+    care_plan_type: str = None,
+    status: str = None,
 ) -> Any:
     if operation != "read":
-        return {"sql": None, "result": "❌ Only 'read' operation is supported for care plans."}
+        return {
+            "sql": None,
+            "result": "❌ Only 'read' operation is supported for care plans.",
+        }
 
     conn = get_mysql_conn()
     cur = conn.cursor()
@@ -1398,7 +1599,7 @@ async def careplan_crud(
         "notes": "Notes",
         "careplan_notes": "CarePlanNotes",
         "created_at": "CreatedAt",
-        "updated_at": "UpdatedAt"
+        "updated_at": "UpdatedAt",
     }
 
     selected_columns = []
@@ -1410,38 +1611,63 @@ async def careplan_crud(
             selected_columns = list(available_columns.values())
             column_aliases = list(available_columns.keys())
 
-            exclusions = [col.strip().replace("-", "").replace(" ", "_")
-                          for col in raw_cols.split(",") if col.startswith("-")]
-            selected_columns, column_aliases = zip(*[
-                (col_db, col_alias)
-                for col_alias, col_db in available_columns.items()
-                if col_alias not in exclusions
-            ])
+            exclusions = [
+                col.strip().replace("-", "").replace(" ", "_")
+                for col in raw_cols.split(",")
+                if col.startswith("-")
+            ]
+            selected_columns, column_aliases = zip(
+                *[
+                    (col_db, col_alias)
+                    for col_alias, col_db in available_columns.items()
+                    if col_alias not in exclusions
+                ]
+            )
         else:
-            requested = [c.strip().lower().replace(" ", "_") for c in raw_cols.split(",")]
+            requested = [
+                c.strip().lower().replace(" ", "_") for c in raw_cols.split(",")
+            ]
             for col in requested:
                 if col in available_columns:
                     selected_columns.append(available_columns[col])
                     column_aliases.append(col)
                 else:
                     for avail_col, db_col in available_columns.items():
-                        if (col in avail_col or avail_col in col or
-                                col.replace("_", "") in avail_col.replace("_", "") or
-                                avail_col.replace("_", "") in col.replace("_", "")):
+                        if (
+                            col in avail_col
+                            or avail_col in col
+                            or col.replace("_", "") in avail_col.replace("_", "")
+                            or avail_col.replace("_", "") in col.replace("_", "")
+                        ):
                             selected_columns.append(db_col)
                             column_aliases.append(avail_col)
                             break
     else:
         selected_columns = [
-            "ID", "NameOfYouth", "RaceEthnicity", "MediCalID", "ChronicConditions",
-            "PrescribedMedications", "CarePlanNotes"
+            "ID",
+            "NameOfYouth",
+            "RaceEthnicity",
+            "MediCalID",
+            "ChronicConditions",
+            "PrescribedMedications",
+            "CarePlanNotes",
         ]
         column_aliases = [
-            "id", "name_of_youth", "race_ethnicity", "medi_cal_id", "chronic_conditions",
-            "prescribed_medications", "careplan_notes"
+            "id",
+            "name_of_youth",
+            "race_ethnicity",
+            "medi_cal_id",
+            "chronic_conditions",
+            "prescribed_medications",
+            "careplan_notes",
         ]
 
-    select_clause = ", ".join([f"{db_col} AS {alias}" for db_col, alias in zip(selected_columns, column_aliases)])
+    select_clause = ", ".join(
+        [
+            f"{db_col} AS {alias}"
+            for db_col, alias in zip(selected_columns, column_aliases)
+        ]
+    )
     sql = f"SELECT {select_clause} FROM CarePlan WHERE 1=1"
     query_params = []
 
@@ -1469,27 +1695,31 @@ async def careplan_crud(
         for i, alias in enumerate(column_aliases):
             if i < len(row):
                 value = row[i]
-                if alias in ["actual_release_date", "created_at", "updated_at"] and value:
+                if (
+                    alias in ["actual_release_date", "created_at", "updated_at"]
+                    and value
+                ):
                     value = value.isoformat()
                 row_dict[alias] = value
         results.append(row_dict)
 
     return {"sql": sql, "result": results}
 
+
 @mcp.tool()
 async def calllogs_crud(
-        operation: str,
-        analysis_type: str = None,
-        date_range: str = None,
-        agent_name: str = None,
-        issue_category: str = None,
-        sentiment_threshold: float = None,
-        columns: str = None,
-        where_clause: str = None,
-        limit: int = 50,
-        search_text: str = None,
-        keyword_analysis: bool = False,
-        include_transcripts: bool = True
+    operation: str,
+    analysis_type: str = None,
+    date_range: str = None,
+    agent_name: str = None,
+    issue_category: str = None,
+    sentiment_threshold: float = None,
+    columns: str = None,
+    where_clause: str = None,
+    limit: int = 50,
+    search_text: str = None,
+    keyword_analysis: bool = False,
+    include_transcripts: bool = True,
 ) -> Any:
     conn = get_mysql_conn()
     cur = conn.cursor()
@@ -1510,7 +1740,7 @@ async def calllogs_crud(
             "call_notes": "cl.CallNotes",
             "call_transcript": "cl.CallTranscript",
             "wait_time": "cl.WaitTime",
-            "transfer_count": "cl.TransferCount"
+            "transfer_count": "cl.TransferCount",
         }
 
         selected_columns = []
@@ -1524,22 +1754,40 @@ async def calllogs_crud(
                     selected_columns = list(available_columns.values())
                     column_aliases = list(available_columns.keys())
                 else:
-                    selected_columns = [col for col in available_columns.values() if "CallTranscript" not in col]
-                    column_aliases = [alias for alias in available_columns.keys() if alias != "call_transcript"]
+                    selected_columns = [
+                        col
+                        for col in available_columns.values()
+                        if "CallTranscript" not in col
+                    ]
+                    column_aliases = [
+                        alias
+                        for alias in available_columns.keys()
+                        if alias != "call_transcript"
+                    ]
 
-                exclusions = [col.strip().replace("-", "").replace(" ", "_").lower()
-                              for col in columns_clean.split(",") if col.startswith("-")]
+                exclusions = [
+                    col.strip().replace("-", "").replace(" ", "_").lower()
+                    for col in columns_clean.split(",")
+                    if col.startswith("-")
+                ]
 
                 if exclusions:
-                    filtered = [(alias, col) for alias, col in available_columns.items()
-                                if alias not in exclusions and (include_transcripts or alias != "call_transcript")]
+                    filtered = [
+                        (alias, col)
+                        for alias, col in available_columns.items()
+                        if alias not in exclusions
+                        and (include_transcripts or alias != "call_transcript")
+                    ]
                     if filtered:
                         column_aliases, selected_columns = zip(*filtered)
                         column_aliases = list(column_aliases)
                         selected_columns = list(selected_columns)
             else:
-                requested_cols = [col.strip().lower().replace(" ", "_")
-                                  for col in columns_clean.split(",") if col.strip()]
+                requested_cols = [
+                    col.strip().lower().replace(" ", "_")
+                    for col in columns_clean.split(",")
+                    if col.strip()
+                ]
 
                 for col in requested_cols:
                     if col in available_columns:
@@ -1551,11 +1799,23 @@ async def calllogs_crud(
                 selected_columns = list(available_columns.values())
                 column_aliases = list(available_columns.keys())
             else:
-                selected_columns = [col for col in available_columns.values() if "CallTranscript" not in col]
-                column_aliases = [alias for alias in available_columns.keys() if alias != "call_transcript"]
+                selected_columns = [
+                    col
+                    for col in available_columns.values()
+                    if "CallTranscript" not in col
+                ]
+                column_aliases = [
+                    alias
+                    for alias in available_columns.keys()
+                    if alias != "call_transcript"
+                ]
 
-        select_clause = ", ".join([f"{col} AS {alias}"
-                                   for col, alias in zip(selected_columns, column_aliases)])
+        select_clause = ", ".join(
+            [
+                f"{col} AS {alias}"
+                for col, alias in zip(selected_columns, column_aliases)
+            ]
+        )
 
         sql = f"""
             SELECT {select_clause}
@@ -1608,7 +1868,7 @@ async def calllogs_crud(
 
     elif operation == "transcript_search":
         sql = """
-            SELECT 
+            SELECT
                 cl.LogID,
                 cl.CallDate,
                 c.Name as CustomerName,
@@ -1630,17 +1890,19 @@ async def calllogs_crud(
 
         result = []
         for r in rows:
-            result.append({
-                "LogID": r[0],
-                "CallDate": r[1].isoformat() if r[1] else None,
-                "CustomerName": r[2],
-                "AgentName": r[3],
-                "IssueCategory": r[4],
-                "ResolutionStatus": r[5],
-                "CallTranscript": r[6],
-                "SentimentScore": float(r[7]) if r[7] else 0,
-                "RelevanceScore": float(r[8]) if r[8] else 0
-            })
+            result.append(
+                {
+                    "LogID": r[0],
+                    "CallDate": r[1].isoformat() if r[1] else None,
+                    "CustomerName": r[2],
+                    "AgentName": r[3],
+                    "IssueCategory": r[4],
+                    "ResolutionStatus": r[5],
+                    "CallTranscript": r[6],
+                    "SentimentScore": float(r[7]) if r[7] else 0,
+                    "RelevanceScore": float(r[8]) if r[8] else 0,
+                }
+            )
 
         conn.close()
         return {"sql": sql, "result": result}
@@ -1660,8 +1922,15 @@ async def calllogs_crud(
             """
             cur.execute(sql)
             rows = cur.fetchall()
-            result = [{"AgentName": r[0], "AvgSentiment": float(r[1]),
-                       "TotalCalls": r[2], "PositiveCalls": r[3]} for r in rows]
+            result = [
+                {
+                    "AgentName": r[0],
+                    "AvgSentiment": float(r[1]),
+                    "TotalCalls": r[2],
+                    "PositiveCalls": r[3],
+                }
+                for r in rows
+            ]
 
         elif analysis_type == "agent_performance":
             sql = """
@@ -1677,13 +1946,21 @@ async def calllogs_crud(
             """
             cur.execute(sql)
             rows = cur.fetchall()
-            result = [{"AgentName": r[0], "TotalCalls": r[1],
-                       "AvgCallDuration": r[2], "AvgSentiment": float(r[3]),
-                       "ResolutionRate": float(r[4]), "AvgTransfers": float(r[5])} for r in rows]
+            result = [
+                {
+                    "AgentName": r[0],
+                    "TotalCalls": r[1],
+                    "AvgCallDuration": r[2],
+                    "AvgSentiment": float(r[3]),
+                    "ResolutionRate": float(r[4]),
+                    "AvgTransfers": float(r[5]),
+                }
+                for r in rows
+            ]
 
         elif analysis_type == "transcript_keywords":
             sql = """
-                SELECT 
+                SELECT
                     IssueCategory,
                     COUNT(*) as CallCount,
                     GROUP_CONCAT(CallTranscript SEPARATOR ' ') as CombinedTranscripts
@@ -1700,35 +1977,77 @@ async def calllogs_crud(
                 transcripts = r[2] if r[2] else ""
 
                 words = transcripts.lower().split()
-                stop_words = {'the', 'a', 'an', 'and', 'or', 'but', 'in', 'on', 'at', 'to', 'for',
-                              'of', 'with', 'by', 'from', 'was', 'were', 'been', 'be', 'have',
-                              'has', 'had', 'do', 'does', 'did', 'will', 'would', 'could', 'should',
-                              'is', 'are', 'am', 'customer', 'agent', 'call', 'called'}
+                stop_words = {
+                    "the",
+                    "a",
+                    "an",
+                    "and",
+                    "or",
+                    "but",
+                    "in",
+                    "on",
+                    "at",
+                    "to",
+                    "for",
+                    "of",
+                    "with",
+                    "by",
+                    "from",
+                    "was",
+                    "were",
+                    "been",
+                    "be",
+                    "have",
+                    "has",
+                    "had",
+                    "do",
+                    "does",
+                    "did",
+                    "will",
+                    "would",
+                    "could",
+                    "should",
+                    "is",
+                    "are",
+                    "am",
+                    "customer",
+                    "agent",
+                    "call",
+                    "called",
+                }
 
-                filtered_words = [w for w in words if w not in stop_words and len(w) > 3]
+                filtered_words = [
+                    w for w in words if w not in stop_words and len(w) > 3
+                ]
                 word_freq = {}
                 for word in filtered_words:
                     word_freq[word] = word_freq.get(word, 0) + 1
 
-                top_keywords = sorted(word_freq.items(), key=lambda x: x[1], reverse=True)[:5]
+                top_keywords = sorted(
+                    word_freq.items(), key=lambda x: x[1], reverse=True
+                )[:5]
 
-                result.append({
-                    "IssueCategory": issue_cat,
-                    "CallCount": call_count,
-                    "TopKeywords": [{"keyword": k, "frequency": v} for k, v in top_keywords]
-                })
+                result.append(
+                    {
+                        "IssueCategory": issue_cat,
+                        "CallCount": call_count,
+                        "TopKeywords": [
+                            {"keyword": k, "frequency": v} for k, v in top_keywords
+                        ],
+                    }
+                )
 
         elif analysis_type == "transcript_sentiment":
             sql = """
-                SELECT 
+                SELECT
                     IssueCategory,
                     AVG(SentimentScore) as AvgSentiment,
-                    COUNT(CASE WHEN CallTranscript LIKE '%frustrated%' 
-                           OR CallTranscript LIKE '%angry%' 
+                    COUNT(CASE WHEN CallTranscript LIKE '%frustrated%'
+                           OR CallTranscript LIKE '%angry%'
                            OR CallTranscript LIKE '%upset%' THEN 1 END) as NegativeLanguageCount,
-                    COUNT(CASE WHEN CallTranscript LIKE '%satisfied%' 
-                           OR CallTranscript LIKE '%happy%' 
-                           OR CallTranscript LIKE '%grateful%' 
+                    COUNT(CASE WHEN CallTranscript LIKE '%satisfied%'
+                           OR CallTranscript LIKE '%happy%'
+                           OR CallTranscript LIKE '%grateful%'
                            OR CallTranscript LIKE '%appreciated%' THEN 1 END) as PositiveLanguageCount,
                     COUNT(*) as TotalCalls
                 FROM CallLogs
@@ -1736,26 +2055,33 @@ async def calllogs_crud(
             """
             cur.execute(sql)
             rows = cur.fetchall()
-            result = [{
-                "IssueCategory": r[0],
-                "AvgSentiment": float(r[1]) if r[1] else 0,
-                "NegativeLanguageCount": r[2],
-                "PositiveLanguageCount": r[3],
-                "TotalCalls": r[4],
-                "PositiveLanguageRate": round((r[3] / r[4]) * 100, 2) if r[4] > 0 else 0,
-                "NegativeLanguageRate": round((r[2] / r[4]) * 100, 2) if r[4] > 0 else 0
-            } for r in rows]
+            result = [
+                {
+                    "IssueCategory": r[0],
+                    "AvgSentiment": float(r[1]) if r[1] else 0,
+                    "NegativeLanguageCount": r[2],
+                    "PositiveLanguageCount": r[3],
+                    "TotalCalls": r[4],
+                    "PositiveLanguageRate": round((r[3] / r[4]) * 100, 2)
+                    if r[4] > 0
+                    else 0,
+                    "NegativeLanguageRate": round((r[2] / r[4]) * 100, 2)
+                    if r[4] > 0
+                    else 0,
+                }
+                for r in rows
+            ]
 
         elif analysis_type == "agent_communication":
             sql = """
-                SELECT 
+                SELECT
                     AgentName,
                     COUNT(*) as TotalCalls,
                     AVG(LENGTH(CallTranscript)) as AvgTranscriptLength,
-                    COUNT(CASE WHEN CallTranscript LIKE '%apologized%' 
+                    COUNT(CASE WHEN CallTranscript LIKE '%apologized%'
                            OR CallTranscript LIKE '%sorry%' THEN 1 END) as ApologyCount,
-                    COUNT(CASE WHEN CallTranscript LIKE '%solution%' 
-                           OR CallTranscript LIKE '%resolved%' 
+                    COUNT(CASE WHEN CallTranscript LIKE '%solution%'
+                           OR CallTranscript LIKE '%resolved%'
                            OR CallTranscript LIKE '%fixed%' THEN 1 END) as SolutionOrientedCount,
                     COUNT(CASE WHEN CallTranscript LIKE '%escalat%' THEN 1 END) as EscalationMentions,
                     AVG(CallDuration) as AvgDuration
@@ -1765,27 +2091,32 @@ async def calllogs_crud(
             """
             cur.execute(sql)
             rows = cur.fetchall()
-            result = [{
-                "AgentName": r[0],
-                "TotalCalls": r[1],
-                "AvgTranscriptLength": round(r[2]) if r[2] else 0,
-                "ApologyRate": round((r[3] / r[1]) * 100, 2) if r[1] > 0 else 0,
-                "SolutionOrientedRate": round((r[4] / r[1]) * 100, 2) if r[1] > 0 else 0,
-                "EscalationRate": round((r[5] / r[1]) * 100, 2) if r[1] > 0 else 0,
-                "AvgDuration": r[6]
-            } for r in rows]
+            result = [
+                {
+                    "AgentName": r[0],
+                    "TotalCalls": r[1],
+                    "AvgTranscriptLength": round(r[2]) if r[2] else 0,
+                    "ApologyRate": round((r[3] / r[1]) * 100, 2) if r[1] > 0 else 0,
+                    "SolutionOrientedRate": round((r[4] / r[1]) * 100, 2)
+                    if r[1] > 0
+                    else 0,
+                    "EscalationRate": round((r[5] / r[1]) * 100, 2) if r[1] > 0 else 0,
+                    "AvgDuration": r[6],
+                }
+                for r in rows
+            ]
 
         elif analysis_type == "problem_patterns":
             sql = """
-                SELECT 
+                SELECT
                     IssueCategory,
                     ResolutionStatus,
                     COUNT(*) as Frequency,
                     GROUP_CONCAT(
-                        CASE 
-                            WHEN CallTranscript LIKE '%recurring%' OR CallTranscript LIKE '%again%' 
+                        CASE
+                            WHEN CallTranscript LIKE '%recurring%' OR CallTranscript LIKE '%again%'
                                  OR CallTranscript LIKE '%multiple%' OR CallTranscript LIKE '%repeated%'
-                            THEN LogID 
+                            THEN LogID
                         END
                     ) as RecurringIssueLogIDs,
                     AVG(SentimentScore) as AvgSentiment
@@ -1798,15 +2129,25 @@ async def calllogs_crud(
             rows = cur.fetchall()
             result = []
             for r in rows:
-                recurring_ids = [id for id in str(r[3]).split(',') if id and id != 'None'] if r[3] else []
-                result.append({
-                    "IssueCategory": r[0],
-                    "ResolutionStatus": r[1],
-                    "Frequency": r[2],
-                    "RecurringIssueCount": len(recurring_ids),
-                    "RecurringIssueRate": round((len(recurring_ids) / r[2]) * 100, 2) if r[2] > 0 else 0,
-                    "AvgSentiment": float(r[4]) if r[4] else 0
-                })
+                recurring_ids = (
+                    [id for id in str(r[3]).split(",") if id and id != "None"]
+                    if r[3]
+                    else []
+                )
+                result.append(
+                    {
+                        "IssueCategory": r[0],
+                        "ResolutionStatus": r[1],
+                        "Frequency": r[2],
+                        "RecurringIssueCount": len(recurring_ids),
+                        "RecurringIssueRate": round(
+                            (len(recurring_ids) / r[2]) * 100, 2
+                        )
+                        if r[2] > 0
+                        else 0,
+                        "AvgSentiment": float(r[4]) if r[4] else 0,
+                    }
+                )
 
         elif analysis_type == "issue_frequency":
             sql = """
@@ -1820,8 +2161,15 @@ async def calllogs_crud(
             """
             cur.execute(sql)
             rows = cur.fetchall()
-            result = [{"IssueCategory": r[0], "Frequency": r[1],
-                       "AvgDuration": r[2], "ResolutionRate": float(r[3])} for r in rows]
+            result = [
+                {
+                    "IssueCategory": r[0],
+                    "Frequency": r[1],
+                    "AvgDuration": r[2],
+                    "ResolutionRate": float(r[3]),
+                }
+                for r in rows
+            ]
 
         elif analysis_type == "call_volume_trends":
             sql = """
@@ -1836,8 +2184,15 @@ async def calllogs_crud(
             """
             cur.execute(sql)
             rows = cur.fetchall()
-            result = [{"Date": r[0].isoformat(), "CallCount": r[1],
-                       "AvgWaitTime": r[2], "AvgDuration": r[3]} for r in rows]
+            result = [
+                {
+                    "Date": r[0].isoformat(),
+                    "CallCount": r[1],
+                    "AvgWaitTime": r[2],
+                    "AvgDuration": r[3],
+                }
+                for r in rows
+            ]
 
         elif analysis_type == "escalation_analysis":
             sql = """
@@ -1852,12 +2207,19 @@ async def calllogs_crud(
             """
             cur.execute(sql)
             rows = cur.fetchall()
-            result = [{"IssueCategory": r[0], "TotalCalls": r[1],
-                       "EscalatedCalls": r[2], "EscalationRate": float(r[3])} for r in rows]
+            result = [
+                {
+                    "IssueCategory": r[0],
+                    "TotalCalls": r[1],
+                    "EscalatedCalls": r[2],
+                    "EscalationRate": float(r[3]),
+                }
+                for r in rows
+            ]
 
         else:
-            result = """Unknown analysis type. Available types: 
-                     sentiment_by_agent, issue_frequency, call_volume_trends, 
+            result = """Unknown analysis type. Available types:
+                     sentiment_by_agent, issue_frequency, call_volume_trends,
                      escalation_analysis, agent_performance, transcript_keywords,
                      transcript_sentiment, agent_communication, problem_patterns"""
 
@@ -1868,25 +2230,29 @@ async def calllogs_crud(
         conn.close()
         return {"sql": "", "result": f"Unknown operation '{operation}'."}
 
+
 if __name__ == "__main__":
-    import sys, os
-    sys.stderr.write("[MCP] starting server\n"); sys.stderr.flush()
+    import os
+    import sys
+
+    sys.stderr.write("[MCP] starting server\n")
+    sys.stderr.flush()
 
     if os.getenv("SEED_ON_START", "true").lower() != "false":
         try:
             seed_databases()
-            sys.stderr.write("[MCP] seeding finished\n"); sys.stderr.flush()
+            sys.stderr.write("[MCP] seeding finished\n")
+            sys.stderr.flush()
         except Exception as e:
-            sys.stderr.write(f"[MCP] seeding failed: {e}\n"); sys.stderr.flush()
-
+            sys.stderr.write(f"[MCP] seeding failed: {e}\n")
+            sys.stderr.flush()
 
     ##### CODE TO WORK WITH CLAUDE DESKTOP ##### <-- use these lines if you are going to implement it in claude desktop
-    sys.stderr.write("[MCP] entering mcp.run()\n"); sys.stderr.flush()
+    sys.stderr.write("[MCP] entering mcp.run()\n")
+    sys.stderr.flush()
     mcp.run(transport="stdio")
 
     ##### CODE TO WORK WITH CUSTOM DEPLOYMENT##### <-- use these lines if you are going to implement it in custom client
-    #host = os.getenv("HOST", "0.0.0.0")
-    #port = int(os.getenv("PORT", 8000))
-    #mcp.run(transport="streamable-http", host=host)
-
-
+    # host = os.getenv("HOST", "0.0.0.0")
+    # port = int(os.getenv("PORT", 8000))
+    # mcp.run(transport="streamable-http", host=host)
