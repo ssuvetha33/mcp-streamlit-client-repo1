@@ -2248,11 +2248,11 @@ if __name__ == "__main__":
             sys.stderr.flush()
 
     ##### CODE TO WORK WITH CLAUDE DESKTOP ##### <-- use these lines if you are going to implement it in claude desktop
-    sys.stderr.write("[MCP] entering mcp.run()\n")
-    sys.stderr.flush()
-    mcp.run(transport="stdio")
+    #sys.stderr.write("[MCP] entering mcp.run()\n")
+    #sys.stderr.flush()
+    #mcp.run(transport="stdio")
 
     ##### CODE TO WORK WITH CUSTOM DEPLOYMENT##### <-- use these lines if you are going to implement it in custom client
-    # host = os.getenv("HOST", "0.0.0.0")
-    # port = int(os.getenv("PORT", 8000))
-    # mcp.run(transport="streamable-http", host=host)
+    host = os.getenv("HOST", "0.0.0.0")
+    port = int(os.getenv("PORT", 8000))
+    mcp.run(transport="streamable-http", host=host)
